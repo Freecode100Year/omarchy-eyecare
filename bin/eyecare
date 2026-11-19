@@ -1,0 +1,434 @@
+#!/bin/bash
+# omarchy-eyecare — 大字护眼工具 · big text, big cursor and eye-care for Omarchy.
+#
+#   eyecare menu                         打开菜单 open the menu (SUPER + ALT + E)
+#   eyecare text <9-20|reset>            字体大小 text size in px (Omarchy default 12)
+#   eyecare cursor <24|32|48|64|96|128>  鼠标指针大小 cursor size (default 24)
+#   eyecare theme <oled|paper|contrast|restore>
+#   eyecare night <off|4500|3500|2700|auto>      暖色护眼 warm screen (auto = 20:00–07:00)
+#   eyecare filter <off|gray|protan|deutan|tritan> [0.1-1.0]   黑白 / 色盲辅助
+#   eyecare clarity <on|off>             清晰模式 no blur / transparency, thick border
+#   eyecare zoom <cycle|1|1.5|2|3>       放大镜 (SUPER + ALT + Z)
+#   eyecare reset                        一键复原 (SUPER + ALT + BACKSPACE)
+#   eyecare status | uninstall | version
+set -uo pipefail
+
+VERSION=1.0.0
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+APP_DIR="$(dirname "$(dirname "$SELF")")"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare"
+TOGGLES="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr"
+THEMES_DIR="$HOME/.config/omarchy/themes"
+THEME_NAME_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/current/theme.name"
+SUNSET_CONF="$HOME/.config/hypr/hyprsunset.conf"
+mkdir -p "$STATE"
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+notify() {
+  if have omarchy-notification-send; then
+    omarchy-notification-send -g 󰈈 "$1" "${2:-}" >/dev/null 2>&1 || true
+  elif have notify-send; then
+    notify-send "$1" "${2:-}" 2>/dev/null || true
+  fi
+  echo "$1${2:+ — $2}"
+}
+
+die() { echo "eyecare: $*" >&2; notify "护眼工具出错" "$*"; exit 1; }
+
+reload_hypr() {
+  if have omarchy-restart-hyprctl; then omarchy-restart-hyprctl; else hyprctl reload >/dev/null 2>&1 || true; fi
+}
+
+set_state() { printf '%s\n' "$2" >"$STATE/$1"; }
+get_state() { [[ -f $STATE/$1 ]] && cat "$STATE/$1" || echo "${2:-}"; }
+
+# ---------------------------------------------------------------- text size --
+cmd_text() {
+  local size="${1:-}"
+  have omarchy-display-text-size || die "需要较新的 Omarchy（缺少 omarchy-display-text-size）"
+  if [[ $size == reset ]]; then
+    omarchy-display-text-size reset
+    rm -f "$STATE/text"
+    notify "字体大小已恢复默认"
+    return
+  fi
+  [[ $size =~ ^[0-9]+$ ]] && ((size >= 9 && size <= 20)) || die "字体大小要在 9 到 20 之间"
+  omarchy-display-text-size "$size"
+  set_state text "$size"
+  notify "字体大小：$size" "新打开的终端和软件会用新大小"
+}
+
+# ------------------------------------------------------------------- cursor --
+cursor_theme() {
+  local t=""
+  have gsettings && t="$(gsettings get org.gnome.desktop.interface cursor-theme 2>/dev/null | tr -d "'")"
+  echo "${t:-Adwaita}"
+}
+
+cmd_cursor() {
+  local size="${1:-}"
+  case $size in 24 | 32 | 48 | 64 | 96 | 128) ;; *) die "鼠标指针大小只能是 24、32、48、64、96、128" ;; esac
+  if [[ $size == 24 ]]; then
+    rm -f "$TOGGLES/eyecare-cursor.lua" "$STATE/cursor"
+    have gsettings && gsettings reset org.gnome.desktop.interface cursor-size 2>/dev/null
+  else
+    mkdir -p "$TOGGLES"
+    cat >"$TOGGLES/eyecare-cursor.lua" <<EOF
+-- omarchy-eyecare: cursor size (eyecare cursor 24 removes this file)
+hl.env("XCURSOR_SIZE", "$size")
+hl.env("HYPRCURSOR_SIZE", "$size")
+EOF
+    set_state cursor "$size"
+    have gsettings && gsettings set org.gnome.desktop.interface cursor-size "$size" 2>/dev/null
+  fi
+  reload_hypr
+  hyprctl setcursor "$(cursor_theme)" "$size" >/dev/null 2>&1 || true
+  notify "鼠标指针大小：${size}×${size}" "个别已打开的软件要重新打开才会变"
+}
+
+# -------------------------------------------------------------------- theme --
+current_theme() { [[ -f $THEME_NAME_FILE ]] && cat "$THEME_NAME_FILE" || echo ""; }
+
+cmd_theme() {
+  have omarchy-theme-set || die "没有找到 omarchy-theme-set"
+  local want="${1:-}" cur
+  cur="$(current_theme)"
+  case $want in
+    oled | paper | contrast)
+      [[ -d $THEMES_DIR/eyecare-$want ]] || die "主题没有安装，请重新运行安装命令"
+      if [[ -n $cur && $cur != eyecare-* ]]; then set_state previous-theme "$cur"; fi
+      omarchy-theme-set "eyecare-$want" >/dev/null 2>&1 || die "切换主题失败"
+      ;;
+    restore)
+      local prev
+      prev="$(get_state previous-theme)"
+      [[ -n $prev ]] || { notify "没有记录原来的主题" "可以在 Omarchy 菜单的「主题」里自己选"; return; }
+      omarchy-theme-set "$prev" >/dev/null 2>&1 || die "恢复主题 $prev 失败"
+      ;;
+    *) die "主题只能是 oled、paper、contrast 或 restore" ;;
+  esac
+}
+
+# --------------------------------------------------------------- nightlight --
+backup_sunset_conf() {
+  [[ -f $STATE/hyprsunset.conf.orig || -f $STATE/hyprsunset.conf.none ]] && return
+  if [[ -f $SUNSET_CONF ]]; then cp "$SUNSET_CONF" "$STATE/hyprsunset.conf.orig"; else touch "$STATE/hyprsunset.conf.none"; fi
+}
+
+restore_sunset_conf() {
+  if [[ -f $STATE/hyprsunset.conf.orig ]]; then
+    cp "$STATE/hyprsunset.conf.orig" "$SUNSET_CONF" && rm -f "$STATE/hyprsunset.conf.orig"
+  elif [[ -f $STATE/hyprsunset.conf.none ]]; then
+    rm -f "$SUNSET_CONF" "$STATE/hyprsunset.conf.none"
+  fi
+}
+
+restart_sunset() {
+  if pgrep -x hyprsunset >/dev/null; then
+    if have omarchy-restart-hyprsunset; then omarchy-restart-hyprsunset >/dev/null 2>&1; else pkill -x hyprsunset; sleep 0.5; fi
+  fi
+  pgrep -x hyprsunset >/dev/null || { setsid uwsm-app -- hyprsunset >/dev/null 2>&1 & }
+  # A fresh hyprsunset applies its profile a moment after it starts.
+  for _ in 1 2 3 4 5 6; do hyprctl hyprsunset temperature >/dev/null 2>&1 && break; sleep 0.5; done
+}
+
+cmd_night() {
+  local mode="${1:-}"
+  have hyprsunset || die "没有找到 hyprsunset"
+  case $mode in
+    off)
+      restore_sunset_conf
+      rm -f "$TOGGLES/eyecare-night.lua" "$STATE/night"
+      hyprctl hyprsunset identity >/dev/null 2>&1 || true
+      reload_hypr
+      notify "暖色护眼：已关闭"
+      return
+      ;;
+    4500 | 3500 | 2700 | auto) ;;
+    *) die "暖色护眼只能是 off、4500、3500、2700 或 auto" ;;
+  esac
+  backup_sunset_conf
+  mkdir -p "$(dirname "$SUNSET_CONF")" "$TOGGLES"
+  if [[ $mode == auto ]]; then
+    cat >"$SUNSET_CONF" <<'EOF'
+# omarchy-eyecare: warm screen from 20:00 to 07:00 (eyecare night off restores your old file)
+profile {
+    time = 07:00
+    identity = true
+}
+profile {
+    time = 20:00
+    temperature = 3500
+}
+EOF
+  else
+    cat >"$SUNSET_CONF" <<EOF
+# omarchy-eyecare: warm screen all day (eyecare night off restores your old file)
+profile {
+    time = 00:00
+    temperature = $mode
+}
+EOF
+  fi
+  # Start hyprsunset at login so the setting survives a restart.
+  cat >"$TOGGLES/eyecare-night.lua" <<'EOF'
+-- omarchy-eyecare: start hyprsunset at login (eyecare night off removes this file)
+o.launch_on_start("hyprsunset")
+EOF
+  set_state night "$mode"
+  restart_sunset
+  [[ $mode != auto ]] && hyprctl hyprsunset temperature "$mode" >/dev/null 2>&1
+  if [[ $mode == auto ]]; then notify "暖色护眼：自动" "每天晚上 8 点变暖，早上 7 点恢复"; else notify "暖色护眼：${mode}K" "数字越小越暖"; fi
+}
+
+# ------------------------------------------------------------------ filters --
+cmd_filter() {
+  local mode="${1:-}" strength="${2:-}" n
+  case $mode in
+    off)
+      rm -f "$TOGGLES/eyecare-filter.lua" "$STATE/filter"
+      reload_hypr
+      notify "滤镜：已关闭"
+      return
+      ;;
+    gray) n=1; strength="${strength:-1.0}" ;;
+    protan) n=2; strength="${strength:-0.8}" ;;
+    deutan) n=3; strength="${strength:-0.8}" ;;
+    tritan) n=4; strength="${strength:-0.8}" ;;
+    *) die "滤镜只能是 off、gray、protan、deutan 或 tritan" ;;
+  esac
+  [[ $strength =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || die "强度要在 0.0 到 1.0 之间"
+  [[ $strength == *.* ]] || strength="$strength.0"
+  sed -e "s/@MODE@/$n/" -e "s/@STRENGTH@/$strength/" "$APP_DIR/shaders/filter.frag.in" >"$STATE/screen.frag"
+  mkdir -p "$TOGGLES"
+  cat >"$TOGGLES/eyecare-filter.lua" <<EOF
+-- omarchy-eyecare: screen filter (eyecare filter off removes this file)
+hl.config({ decoration = { screen_shader = "$STATE/screen.frag" } })
+EOF
+  set_state filter "$mode $strength"
+  reload_hypr
+  local name
+  case $mode in gray) name="黑白" ;; protan) name="红色盲辅助" ;; deutan) name="绿色盲辅助" ;; tritan) name="蓝色盲辅助" ;; esac
+  notify "滤镜：$name" "强度 $strength · 按 SUPER+ALT+BACKSPACE 可一键复原"
+}
+
+# ------------------------------------------------------------------ clarity --
+cmd_clarity() {
+  case ${1:-} in
+    on)
+      mkdir -p "$TOGGLES"
+      cat >"$TOGGLES/eyecare-clarity.lua" <<'EOF'
+-- omarchy-eyecare: clarity mode (eyecare clarity off removes this file)
+-- No blur, shadows or see-through windows; a thick border on the active window,
+-- other windows slightly dimmed so the one you are using stands out.
+hl.config({
+  general = { border_size = 4 },
+  decoration = {
+    blur = { enabled = false },
+    shadow = { enabled = false },
+    dim_inactive = true,
+    dim_strength = 0.25,
+  },
+})
+o.window({ tag = "transparent-window" }, { opacity = "1 1" })
+EOF
+      set_state clarity on
+      reload_hypr
+      notify "清晰模式：已开启" "去掉毛玻璃和半透明，当前窗口边框加粗"
+      ;;
+    off)
+      rm -f "$TOGGLES/eyecare-clarity.lua" "$STATE/clarity"
+      reload_hypr
+      notify "清晰模式：已关闭"
+      ;;
+    *) die "清晰模式只能是 on 或 off" ;;
+  esac
+}
+
+# --------------------------------------------------------------------- zoom --
+set_zoom() {
+  hyprctl eval "hl.config({ cursor = { zoom_factor = $1 } })" >/dev/null 2>&1 ||
+    hyprctl keyword cursor:zoom_factor "$1" >/dev/null 2>&1 || true
+  set_state zoom "$1"
+}
+
+cmd_zoom() {
+  local z="${1:-cycle}" cur
+  cur="$(get_state zoom 1)"
+  case $z in
+    cycle) case $cur in 1) z=1.5 ;; 1.5) z=2 ;; 2) z=3 ;; *) z=1 ;; esac ;;
+    1 | 1.5 | 2 | 3) ;;
+    *) die "放大倍数只能是 1、1.5、2、3 或 cycle" ;;
+  esac
+  set_zoom "$z"
+  if [[ $z == 1 ]]; then notify "放大镜：已关闭"; else notify "放大镜：${z} 倍" "放大的区域跟着鼠标走，再按 SUPER+ALT+Z 换档"; fi
+}
+
+# -------------------------------------------------------------------- reset --
+cmd_reset() {
+  rm -f "$TOGGLES/eyecare-cursor.lua" "$TOGGLES/eyecare-filter.lua" "$TOGGLES/eyecare-clarity.lua" "$TOGGLES/eyecare-night.lua"
+  rm -f "$STATE/cursor" "$STATE/filter" "$STATE/clarity" "$STATE/night" "$STATE/zoom" "$STATE/text"
+  restore_sunset_conf
+  hyprctl hyprsunset identity >/dev/null 2>&1 || true
+  have omarchy-display-text-size && omarchy-display-text-size reset >/dev/null 2>&1
+  have gsettings && gsettings reset org.gnome.desktop.interface cursor-size 2>/dev/null
+  reload_hypr
+  set_zoom 1
+  rm -f "$STATE/zoom"
+  hyprctl setcursor "$(cursor_theme)" 24 >/dev/null 2>&1 || true
+  if [[ $(current_theme) == eyecare-* ]]; then cmd_theme restore >/dev/null 2>&1; fi
+  notify "已一键复原" "字体、鼠标、颜色、滤镜、放大镜都回到了 Omarchy 原样"
+}
+
+# ------------------------------------------------------------------- status --
+cmd_status() {
+  local f
+  f="$(get_state filter off)"
+  cat <<EOF
+omarchy-eyecare $VERSION
+字体大小 text:      $(get_state text "默认 default")
+鼠标指针 cursor:    $(get_state cursor 24)
+主题 theme:         $(current_theme)
+暖色护眼 night:     $(get_state night off)
+滤镜 filter:        $f
+清晰模式 clarity:   $(get_state clarity off)
+放大镜 zoom:        $(get_state zoom 1)
+EOF
+}
+
+# --------------------------------------------------------------------- menu --
+pick() { # pick <prompt> <option>... -> chosen label (empty if cancelled)
+  local prompt="$1"
+  shift
+  if have omarchy-menu-select; then
+    omarchy-menu-select "$prompt" "$@" 2>/dev/null || true
+  elif have walker; then
+    printf '%s\n' "$@" | walker --dmenu -p "$prompt" 2>/dev/null || true
+  else
+    die "没有找到菜单程序 omarchy-menu-select"
+  fi
+}
+
+mark() { [[ $1 == "$2" ]] && echo "✓ $3" || echo "   $3"; }
+
+menu_text() {
+  local cur c
+  cur="$(get_state text 12)"
+  c="$(pick "字体大小（现在：$cur）" "$(mark "$cur" 11 "小 11")" "$(mark "$cur" 12 "默认 12")" "$(mark "$cur" 14 "大 14")" \
+    "$(mark "$cur" 16 "很大 16")" "$(mark "$cur" 18 "特大 18")" "$(mark "$cur" 20 "最大 20")")"
+  [[ -n $c ]] || return
+  local n="${c##* }"
+  if [[ $n == 12 ]]; then cmd_text reset; else cmd_text "$n"; fi
+}
+
+menu_cursor() {
+  local cur c
+  cur="$(get_state cursor 24)"
+  c="$(pick "鼠标指针大小（现在：$cur）" "$(mark "$cur" 24 "24×24（默认）")" "$(mark "$cur" 32 "32×32")" "$(mark "$cur" 48 "48×48")" \
+    "$(mark "$cur" 64 "64×64")" "$(mark "$cur" 96 "96×96")" "$(mark "$cur" 128 "128×128")")"
+  [[ -n $c ]] || return
+  c="${c##* }"
+  cmd_cursor "${c%%×*}"
+}
+
+menu_theme() {
+  local cur c
+  cur="$(current_theme)"
+  c="$(pick "护眼主题" "$(mark "$cur" eyecare-oled "纯黑 OLED")" "$(mark "$cur" eyecare-paper "羊皮纸阅读")" \
+    "$(mark "$cur" eyecare-contrast "黑底黄字高对比度")" "   恢复原来的主题")"
+  case $c in
+    *OLED*) cmd_theme oled ;;
+    *羊皮纸*) cmd_theme paper ;;
+    *高对比度*) cmd_theme contrast ;;
+    *恢复*) cmd_theme restore ;;
+  esac
+}
+
+menu_night() {
+  local cur c
+  cur="$(get_state night off)"
+  c="$(pick "暖色护眼" "$(mark "$cur" off "关闭")" "$(mark "$cur" 4500 "柔和 4500K")" "$(mark "$cur" 3500 "暖 3500K")" \
+    "$(mark "$cur" 2700 "很暖 2700K")" "$(mark "$cur" auto "自动：晚上 8 点到早上 7 点")")"
+  case $c in
+    *关闭*) cmd_night off ;;
+    *4500*) cmd_night 4500 ;;
+    *3500K*) cmd_night 3500 ;;
+    *2700*) cmd_night 2700 ;;
+    *自动*) cmd_night auto ;;
+  esac
+}
+
+menu_filter() {
+  local cur c
+  cur="$(get_state filter off)"
+  cur="${cur%% *}"
+  c="$(pick "黑白与色盲辅助" "$(mark "$cur" off "关闭")" "$(mark "$cur" gray "黑白（全灰阶）")" "$(mark "$cur" protan "红色盲辅助")" \
+    "$(mark "$cur" deutan "绿色盲辅助")" "$(mark "$cur" tritan "蓝色盲辅助")")"
+  case $c in
+    *关闭*) cmd_filter off ;;
+    *黑白*) cmd_filter gray ;;
+    *红色盲*) cmd_filter protan ;;
+    *绿色盲*) cmd_filter deutan ;;
+    *蓝色盲*) cmd_filter tritan ;;
+  esac
+}
+
+menu_zoom() {
+  local cur c
+  cur="$(get_state zoom 1)"
+  c="$(pick "放大镜（跟着鼠标走）" "$(mark "$cur" 1 "关闭")" "$(mark "$cur" 1.5 "1.5 倍")" "$(mark "$cur" 2 "2 倍")" "$(mark "$cur" 3 "3 倍")")"
+  case $c in
+    *关闭*) cmd_zoom 1 ;;
+    *1.5*) cmd_zoom 1.5 ;;
+    *"2 倍"*) cmd_zoom 2 ;;
+    *"3 倍"*) cmd_zoom 3 ;;
+  esac
+}
+
+cmd_menu() {
+  local clar c
+  clar="$(get_state clarity off)"
+  c="$(pick "大字护眼" "字体大小" "鼠标指针大小" "护眼主题" "暖色护眼" "黑白与色盲辅助" \
+    "$([[ $clar == on ]] && echo "✓ 清晰模式（点一下关闭）" || echo "   清晰模式（点一下开启）")" "放大镜" "一键复原")"
+  case $c in
+    字体大小) menu_text ;;
+    鼠标指针大小) menu_cursor ;;
+    护眼主题) menu_theme ;;
+    暖色护眼) menu_night ;;
+    黑白与色盲辅助) menu_filter ;;
+    *清晰模式*) if [[ $clar == on ]]; then cmd_clarity off; else cmd_clarity on; fi ;;
+    放大镜) menu_zoom ;;
+    一键复原) cmd_reset ;;
+  esac
+}
+
+# ---------------------------------------------------------------- uninstall --
+cmd_uninstall() {
+  cmd_reset >/dev/null 2>&1 || true
+  rm -f "$TOGGLES/eyecare-keys.lua"
+  rm -rf "$THEMES_DIR/eyecare-oled" "$THEMES_DIR/eyecare-paper" "$THEMES_DIR/eyecare-contrast"
+  [[ -L $HOME/.local/bin/eyecare ]] && rm -f "$HOME/.local/bin/eyecare"
+  rm -rf "$STATE"
+  reload_hypr
+  notify "大字护眼工具已卸载" "所有设置都已恢复原样"
+  # The program itself goes last.
+  [[ $APP_DIR == "$HOME/.local/share/omarchy-eyecare" ]] && rm -rf "$APP_DIR"
+}
+
+case "${1:-menu}" in
+  menu) cmd_menu ;;
+  text) cmd_text "${2:-}" ;;
+  cursor) cmd_cursor "${2:-}" ;;
+  theme) cmd_theme "${2:-}" ;;
+  night) cmd_night "${2:-}" ;;
+  filter) cmd_filter "${2:-}" "${3:-}" ;;
+  clarity) cmd_clarity "${2:-}" ;;
+  zoom) cmd_zoom "${2:-cycle}" ;;
+  reset) cmd_reset ;;
+  status) cmd_status ;;
+  uninstall) cmd_uninstall ;;
+  version | --version | -v) echo "omarchy-eyecare $VERSION" ;;
+  help | --help | -h) sed -n '2,15p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  *) echo "未知命令：$1（用 eyecare help 查看）" >&2; exit 1 ;;
+esac
