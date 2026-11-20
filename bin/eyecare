@@ -8,12 +8,13 @@
 #   eyecare night <off|4500|3500|2700|auto>      暖色护眼 warm screen (auto = 20:00–07:00)
 #   eyecare filter <off|gray|protan|deutan|tritan> [0.1-1.0]   黑白 / 色盲辅助
 #   eyecare clarity <on|off>             清晰模式 no blur / transparency, thick border
+#   eyecare wheel <on|off>               SUPER + 滚轮缩放屏幕 · SUPER + wheel scales the screen
 #   eyecare zoom <cycle|1|1.5|2|3>       放大镜 (SUPER + ALT + Z)
 #   eyecare reset                        一键复原 (SUPER + ALT + BACKSPACE)
 #   eyecare status | uninstall | version
 set -uo pipefail
 
-VERSION=1.0.0
+VERSION=1.1.0
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 APP_DIR="$(dirname "$(dirname "$SELF")")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare"
@@ -214,6 +215,34 @@ EOF
 }
 
 # ------------------------------------------------------------------ clarity --
+# -------------------------------------------------------------------- wheel --
+# SUPER + wheel up / down steps the focused monitor's scaling through Omarchy's
+# own presets (1x, 1.25x, 1.6x, 2x, 3x, 4x) — the same thing SUPER + / does.
+# Omarchy uses SUPER + wheel for switching workspaces; turning this off gives it back.
+cmd_wheel() {
+  case ${1:-} in
+    on)
+      mkdir -p "$TOGGLES"
+      cat >"$TOGGLES/eyecare-wheel.lua" <<'EOF2'
+-- omarchy-eyecare: SUPER + mouse wheel scales the screen (eyecare wheel off removes this file
+-- and gives SUPER + wheel back to Omarchy's workspace switching).
+o.rebind("SUPER + mouse_up", "护眼：放大屏幕 Scale screen up", "omarchy-hyprland-monitor-scaling up")
+o.rebind("SUPER + mouse_down", "护眼：缩小屏幕 Scale screen down", "omarchy-hyprland-monitor-scaling down")
+EOF2
+      set_state wheel on
+      reload_hypr
+      notify "SUPER + 滚轮缩放屏幕：已开启" "SUPER + 滚轮向上放大，向下缩小"
+      ;;
+    off)
+      rm -f "$TOGGLES/eyecare-wheel.lua"
+      set_state wheel off
+      reload_hypr
+      notify "SUPER + 滚轮缩放屏幕：已关闭" "SUPER + 滚轮恢复为切换工作区"
+      ;;
+    *) die "滚轮缩放只能是 on 或 off" ;;
+  esac
+}
+
 cmd_clarity() {
   case ${1:-} in
     on)
@@ -294,6 +323,7 @@ omarchy-eyecare $VERSION
 滤镜 filter:        $f
 清晰模式 clarity:   $(get_state clarity off)
 放大镜 zoom:        $(get_state zoom 1)
+滚轮缩放 wheel:     $(get_state wheel on)
 EOF
 }
 
@@ -387,10 +417,12 @@ menu_zoom() {
 }
 
 cmd_menu() {
-  local clar c
+  local clar wheel c
   clar="$(get_state clarity off)"
+  wheel="$(get_state wheel on)"
   c="$(pick "大字护眼" "字体大小" "鼠标指针大小" "护眼主题" "暖色护眼" "黑白与色盲辅助" \
-    "$([[ $clar == on ]] && echo "✓ 清晰模式（点一下关闭）" || echo "   清晰模式（点一下开启）")" "放大镜" "一键复原")"
+    "$([[ $clar == on ]] && echo "✓ 清晰模式（点一下关闭）" || echo "   清晰模式（点一下开启）")" "放大镜" \
+    "$([[ $wheel == on ]] && echo "✓ SUPER+滚轮缩放屏幕（点一下关闭）" || echo "   SUPER+滚轮缩放屏幕（点一下开启）")" "一键复原")"
   case $c in
     字体大小) menu_text ;;
     鼠标指针大小) menu_cursor ;;
@@ -399,6 +431,7 @@ cmd_menu() {
     黑白与色盲辅助) menu_filter ;;
     *清晰模式*) if [[ $clar == on ]]; then cmd_clarity off; else cmd_clarity on; fi ;;
     放大镜) menu_zoom ;;
+    *滚轮*) if [[ $wheel == on ]]; then cmd_wheel off; else cmd_wheel on; fi ;;
     一键复原) cmd_reset ;;
   esac
 }
@@ -406,7 +439,7 @@ cmd_menu() {
 # ---------------------------------------------------------------- uninstall --
 cmd_uninstall() {
   cmd_reset >/dev/null 2>&1 || true
-  rm -f "$TOGGLES/eyecare-keys.lua"
+  rm -f "$TOGGLES/eyecare-keys.lua" "$TOGGLES/eyecare-wheel.lua"
   rm -rf "$THEMES_DIR/eyecare-oled" "$THEMES_DIR/eyecare-paper" "$THEMES_DIR/eyecare-contrast"
   [[ -L $HOME/.local/bin/eyecare ]] && rm -f "$HOME/.local/bin/eyecare"
   rm -rf "$STATE"
@@ -424,11 +457,12 @@ case "${1:-menu}" in
   night) cmd_night "${2:-}" ;;
   filter) cmd_filter "${2:-}" "${3:-}" ;;
   clarity) cmd_clarity "${2:-}" ;;
+  wheel) cmd_wheel "${2:-}" ;;
   zoom) cmd_zoom "${2:-cycle}" ;;
   reset) cmd_reset ;;
   status) cmd_status ;;
   uninstall) cmd_uninstall ;;
   version | --version | -v) echo "omarchy-eyecare $VERSION" ;;
-  help | --help | -h) sed -n '2,15p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  help | --help | -h) sed -n '2,16p' "$SELF" | sed 's/^# \{0,1\}//' ;;
   *) echo "未知命令：$1（用 eyecare help 查看）" >&2; exit 1 ;;
 esac

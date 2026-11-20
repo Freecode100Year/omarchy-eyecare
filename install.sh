@@ -1,15 +1,18 @@
 #!/bin/bash
 # omarchy-eyecare installer · 大字护眼工具 安装
 #
+#   curl -fsSL https://raw.githubusercontent.com/Freecode100Year/omarchy-eyecare/main/install.sh | bash
 #   curl -fsSL https://gitlab.com/sj9292008133/omarchy-eyecare/-/raw/main/install.sh | bash
 #
 # Installs into ~/.local/share/omarchy-eyecare, links ~/.local/bin/eyecare, copies the
 # three eyecare themes to ~/.config/omarchy/themes/ and adds the shortcuts
-# (SUPER + ALT + E menu, SUPER + ALT + BACKSPACE reset, SUPER + ALT + Z zoom).
+# (SUPER + ALT + E menu, SUPER + ALT + BACKSPACE reset, SUPER + ALT + Z zoom,
+# SUPER + mouse wheel screen scaling — `eyecare wheel off` gives the wheel back to Omarchy).
 # Nothing in your own ~/.config/hypr files is edited. Remove with: eyecare uninstall
 set -euo pipefail
 
-REPO="https://gitlab.com/sj9292008133/omarchy-eyecare.git"
+REPO="https://github.com/Freecode100Year/omarchy-eyecare.git"
+REPO_GITLAB="https://gitlab.com/sj9292008133/omarchy-eyecare.git"
 APP_DIR="$HOME/.local/share/omarchy-eyecare"
 TOGGLES="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr"
 THEMES_DIR="$HOME/.config/omarchy/themes"
@@ -32,7 +35,7 @@ elif [[ -d $APP_DIR/.git ]]; then
 else
   say "下载 Downloading $REPO"
   rm -rf "$APP_DIR"
-  git clone -q --depth 1 "$REPO" "$APP_DIR"
+  git clone -q --depth 1 "$REPO" "$APP_DIR" 2>/dev/null || git clone -q --depth 1 "$REPO_GITLAB" "$APP_DIR"
 fi
 chmod +x "$APP_DIR/bin/eyecare"
 
@@ -50,6 +53,10 @@ done
 say "添加快捷键 Adding shortcuts"
 mkdir -p "$TOGGLES"
 sed "s#@EYECARE@#$APP_DIR/bin/eyecare#g" "$APP_DIR/hypr/eyecare-keys.lua" >"$TOGGLES/eyecare-keys.lua"
+# SUPER + mouse wheel scales the screen, unless it was turned off before (eyecare wheel off).
+if [[ $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare/wheel" 2>/dev/null) != off ]]; then
+  "$APP_DIR/bin/eyecare" wheel on >/dev/null
+fi
 if command -v omarchy-restart-hyprctl >/dev/null; then omarchy-restart-hyprctl; else hyprctl reload >/dev/null 2>&1 || true; fi
 
 command -v omarchy-notification-send >/dev/null &&
@@ -61,6 +68,7 @@ cat <<'EOF'
 
   SUPER + ALT + E           打开护眼菜单（字体、鼠标、主题、暖色、滤镜、放大镜）
   SUPER + ALT + Z           放大镜：1.5 倍 → 2 倍 → 3 倍 → 关闭
+  SUPER + 滚轮上 / 下        放大 / 缩小整个屏幕（eyecare wheel off 可关闭）
   SUPER + ALT + BACKSPACE   一键复原，所有设置回到 Omarchy 原样
 
   命令行：eyecare help      卸载：eyecare uninstall

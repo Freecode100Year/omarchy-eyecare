@@ -49,6 +49,15 @@ check "3 themes copied" "[[ -f $HOME/.config/omarchy/themes/eyecare-oled/colors.
 check "keys installed with full path" "grep -q '$HOME/.local/share/omarchy-eyecare/bin/eyecare menu' $TOG/eyecare-keys.lua"
 check "no placeholder left" "! grep -q @EYECARE@ $TOG/eyecare-keys.lua"
 
+echo "wheel"
+check "wheel scaling on after install" "grep -q 'mouse_up\", \"[^\"]*\", \"omarchy-hyprland-monitor-scaling up' $TOG/eyecare-wheel.lua && grep -q 'monitor-scaling down' $TOG/eyecare-wheel.lua"
+check "wheel file valid Lua" "! command -v luac5.4 >/dev/null || luac5.4 -p $TOG/eyecare-wheel.lua"
+$E wheel off >/dev/null; check "wheel off gives the wheel back" "[[ ! -f $TOG/eyecare-wheel.lua && \$(cat $ST/wheel) == off ]]"
+bash "$ROOT/install.sh" >/dev/null 2>&1; check "reinstall keeps wheel off" "[[ ! -f $TOG/eyecare-wheel.lua ]]"
+$E wheel on >/dev/null; check "wheel on again" "[[ -f $TOG/eyecare-wheel.lua ]]"
+MENU_PICK="✓ SUPER+滚轮缩放屏幕（点一下关闭）" $E menu >/dev/null 2>&1; check "menu toggles wheel off" "[[ ! -f $TOG/eyecare-wheel.lua ]]"
+$E wheel on >/dev/null
+
 echo "text"
 $E text 16 >/dev/null; check "text 16 calls omarchy" "called 'omarchy-display-text-size 16'"
 $E text 25 >/dev/null 2>&1; check "text 25 refused" "! called 'omarchy-display-text-size 25'"
@@ -106,7 +115,7 @@ check "reset text" "called 'omarchy-display-text-size reset'"
 
 echo "uninstall"
 $E uninstall >/dev/null
-check "keys removed" "[[ ! -f $TOG/eyecare-keys.lua ]]"
+check "keys and wheel removed" "[[ ! -f $TOG/eyecare-keys.lua && ! -f $TOG/eyecare-wheel.lua ]]"
 check "themes removed" "[[ ! -d $HOME/.config/omarchy/themes/eyecare-oled ]]"
 check "program removed" "[[ ! -e $HOME/.local/share/omarchy-eyecare && ! -e $HOME/.local/bin/eyecare ]]"
 
