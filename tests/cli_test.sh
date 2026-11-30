@@ -49,9 +49,12 @@ check "3 themes copied" "[[ -f $HOME/.config/omarchy/themes/eyecare-oled/colors.
 check "keys installed with full path" "grep -q '$HOME/.local/share/omarchy-eyecare/bin/eyecare menu' $TOG/eyecare-keys.lua"
 check "no placeholder left" "! grep -q @EYECARE@ $TOG/eyecare-keys.lua"
 
+LUAC=""
+if command -v luac5.4 >/dev/null; then LUAC=luac5.4; elif command -v luac >/dev/null; then LUAC=luac; fi
 echo "wheel"
 check "wheel scaling on after install" "grep -q 'mouse_up\", \"[^\"]*\", \"omarchy-hyprland-monitor-scaling up' $TOG/eyecare-wheel.lua && grep -q 'monitor-scaling down' $TOG/eyecare-wheel.lua"
-check "wheel file valid Lua" "! command -v luac5.4 >/dev/null || luac5.4 -p $TOG/eyecare-wheel.lua"
+check "wheel file valid Lua" "[[ -z \$LUAC ]] || \$LUAC -p $TOG/eyecare-wheel.lua"
+check "keys file valid Lua" "[[ -z \$LUAC ]] || \$LUAC -p $TOG/eyecare-keys.lua"
 $E wheel off >/dev/null; check "wheel off gives the wheel back" "[[ ! -f $TOG/eyecare-wheel.lua && \$(cat $ST/wheel) == off ]]"
 bash "$ROOT/install.sh" >/dev/null 2>&1; check "reinstall keeps wheel off" "[[ ! -f $TOG/eyecare-wheel.lua ]]"
 $E wheel on >/dev/null; check "wheel on again" "[[ -f $TOG/eyecare-wheel.lua ]]"
@@ -112,6 +115,11 @@ check "reset keeps shortcuts" "[[ -f $TOG/eyecare-keys.lua ]]"
 check "reset restores sunset file" "cmp -s $HOME/.config/hypr/hyprsunset.conf $T/sunset.orig"
 check "reset restores theme" "[[ \$(cat $XDG_STATE_HOME/omarchy/current/theme.name) == catppuccin ]]"
 check "reset text" "called 'omarchy-display-text-size reset'"
+
+echo "help / status / version"
+check "help omits shell options" "\$E help | grep -q 'eyecare reset' && ! \$E help | grep -q 'pipefail'"
+check "version outputs semver" "\$E version | grep -qE '^omarchy-eyecare [0-9]+\.[0-9]+\.[0-9]+'"
+check "status runs" "\$E status | grep -q 'omarchy-eyecare'"
 
 echo "uninstall"
 $E uninstall >/dev/null

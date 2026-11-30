@@ -463,6 +463,6 @@ case "${1:-menu}" in
   status) cmd_status ;;
   uninstall) cmd_uninstall ;;
   version | --version | -v) echo "omarchy-eyecare $VERSION" ;;
-  help | --help | -h) sed -n '2,16p' "$SELF" | sed 's/^# \{0,1\}//' ;;
+  help | --help | -h) sed -n '2,14p' "$SELF" | sed 's/^# \{0,1\}//' ;;
   *) echo "未知命令：$1（用 eyecare help 查看）" >&2; exit 1 ;;
 esac
