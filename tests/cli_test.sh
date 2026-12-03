@@ -21,6 +21,7 @@ stub omarchy-display-text-size
 stub omarchy-restart-hyprctl
 stub omarchy-restart-hyprsunset
 stub omarchy-notification-send
+# shellcheck disable=SC2016
 stub omarchy-menu-select 'echo "${MENU_PICK:-}"'
 stub hyprctl
 stub hyprsunset
@@ -53,8 +54,10 @@ LUAC=""
 if command -v luac5.4 >/dev/null; then LUAC=luac5.4; elif command -v luac >/dev/null; then LUAC=luac; fi
 echo "wheel"
 check "wheel scaling on after install" "grep -q 'mouse_up\", \"[^\"]*\", \"omarchy-hyprland-monitor-scaling up' $TOG/eyecare-wheel.lua && grep -q 'monitor-scaling down' $TOG/eyecare-wheel.lua"
-check "wheel file valid Lua" "[[ -z \$LUAC ]] || \$LUAC -p $TOG/eyecare-wheel.lua"
-check "keys file valid Lua" "[[ -z \$LUAC ]] || \$LUAC -p $TOG/eyecare-keys.lua"
+if [[ -n $LUAC ]]; then
+  check "wheel file valid Lua" "$LUAC -p $TOG/eyecare-wheel.lua"
+  check "keys file valid Lua" "$LUAC -p $TOG/eyecare-keys.lua"
+fi
 $E wheel off >/dev/null; check "wheel off gives the wheel back" "[[ ! -f $TOG/eyecare-wheel.lua && \$(cat $ST/wheel) == off ]]"
 bash "$ROOT/install.sh" >/dev/null 2>&1; check "reinstall keeps wheel off" "[[ ! -f $TOG/eyecare-wheel.lua ]]"
 $E wheel on >/dev/null; check "wheel on again" "[[ -f $TOG/eyecare-wheel.lua ]]"
@@ -64,6 +67,8 @@ $E wheel on >/dev/null
 echo "text"
 $E text 16 >/dev/null; check "text 16 calls omarchy" "called 'omarchy-display-text-size 16'"
 $E text 25 >/dev/null 2>&1; check "text 25 refused" "! called 'omarchy-display-text-size 25'"
+$E text 09 >/dev/null 2>&1; check "text 09 refused cleanly" "! called 'omarchy-display-text-size 09'"
+$E text reset >/dev/null; check "text reset calls omarchy" "called 'omarchy-display-text-size reset' && [[ ! -f $ST/text ]]"
 
 echo "cursor"
 $E cursor 64 >/dev/null; check "cursor env file" "grep -q 'XCURSOR_SIZE\", \"64' $TOG/eyecare-cursor.lua"
@@ -97,10 +102,12 @@ done
 $E filter deutan 0.5 >/dev/null; check "strength 0.5" "grep -q 'define STRENGTH 0.5' $ST/screen.frag"
 $E filter deutan 1 >/dev/null; check "strength 1 -> 1.0" "grep -q 'define STRENGTH 1.0' $ST/screen.frag"
 $E filter deutan 2 >/dev/null 2>&1; check "strength 2 refused" "grep -q 'define STRENGTH 1.0' $ST/screen.frag"
-$E filter off >/dev/null; check "filter off" "[[ ! -f $TOG/eyecare-filter.lua ]]"
+$E filter off >/dev/null; check "filter off" "[[ ! -f $TOG/eyecare-filter.lua && ! -f $ST/screen.frag ]]"
 
 echo "clarity / zoom"
 $E clarity on >/dev/null; check "clarity file" "grep -q 'border_size = 4' $TOG/eyecare-clarity.lua"
+$E clarity off >/dev/null; check "clarity off" "[[ ! -f $TOG/eyecare-clarity.lua && ! -f $ST/clarity ]]"
+$E clarity on >/dev/null
 $E zoom cycle >/dev/null; check "zoom 1.5" "[[ \$(cat $ST/zoom) == 1.5 ]] && called 'zoom_factor = 1.5'"
 $E zoom cycle >/dev/null; $E zoom cycle >/dev/null; $E zoom cycle >/dev/null; check "zoom wraps to 1" "[[ \$(cat $ST/zoom) == 1 ]]"
 
@@ -120,6 +127,7 @@ echo "help / status / version"
 check "help omits shell options" "\$E help | grep -q 'eyecare reset' && ! \$E help | grep -q 'pipefail'"
 check "version outputs semver" "\$E version | grep -qE '^omarchy-eyecare [0-9]+\.[0-9]+\.[0-9]+'"
 check "status runs" "\$E status | grep -q 'omarchy-eyecare'"
+check "unknown command exits 1" "! \$E no-such-cmd >/dev/null 2>&1"
 
 echo "uninstall"
 $E uninstall >/dev/null

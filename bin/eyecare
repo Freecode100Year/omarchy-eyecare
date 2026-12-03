@@ -54,7 +54,9 @@ cmd_text() {
     notify "字体大小已恢复默认"
     return
   fi
-  [[ $size =~ ^[0-9]+$ ]] && ((size >= 9 && size <= 20)) || die "字体大小要在 9 到 20 之间"
+  if ! [[ $size =~ ^[1-9][0-9]*$ ]] || ((size < 9 || size > 20)); then
+    die "字体大小要在 9 到 20 之间"
+  fi
   omarchy-display-text-size "$size"
   set_state text "$size"
   notify "字体大小：$size" "新打开的终端和软件会用新大小"
@@ -179,7 +181,9 @@ o.launch_on_start("hyprsunset")
 EOF
   set_state night "$mode"
   restart_sunset
-  [[ $mode != auto ]] && hyprctl hyprsunset temperature "$mode" >/dev/null 2>&1
+  if [[ $mode != auto ]]; then
+    hyprctl hyprsunset temperature "$mode" >/dev/null 2>&1 || true
+  fi
   if [[ $mode == auto ]]; then notify "暖色护眼：自动" "每天晚上 8 点变暖，早上 7 点恢复"; else notify "暖色护眼：${mode}K" "数字越小越暖"; fi
 }
 
@@ -188,7 +192,7 @@ cmd_filter() {
   local mode="${1:-}" strength="${2:-}" n
   case $mode in
     off)
-      rm -f "$TOGGLES/eyecare-filter.lua" "$STATE/filter"
+      rm -f "$TOGGLES/eyecare-filter.lua" "$STATE/filter" "$STATE/screen.frag"
       reload_hypr
       notify "滤镜：已关闭"
       return
@@ -297,7 +301,7 @@ cmd_zoom() {
 # -------------------------------------------------------------------- reset --
 cmd_reset() {
   rm -f "$TOGGLES/eyecare-cursor.lua" "$TOGGLES/eyecare-filter.lua" "$TOGGLES/eyecare-clarity.lua" "$TOGGLES/eyecare-night.lua"
-  rm -f "$STATE/cursor" "$STATE/filter" "$STATE/clarity" "$STATE/night" "$STATE/zoom" "$STATE/text"
+  rm -f "$STATE/cursor" "$STATE/filter" "$STATE/screen.frag" "$STATE/clarity" "$STATE/night" "$STATE/zoom" "$STATE/text"
   restore_sunset_conf
   hyprctl hyprsunset identity >/dev/null 2>&1 || true
   have omarchy-display-text-size && omarchy-display-text-size reset >/dev/null 2>&1

@@ -24,14 +24,15 @@ command -v omarchy-theme-set >/dev/null || fail "这台电脑不是 Omarchy（�
 command -v git >/dev/null || fail "需要 git · git is required"
 
 # Use the checkout this script sits in, or fetch / update the copy in ~/.local/share.
-src="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+src="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || src=""
 if [[ -n $src && -f $src/bin/eyecare && $src != "$APP_DIR" ]]; then
   say "从本地目录安装 Installing from $src"
   mkdir -p "$APP_DIR"
   cp -a "$src/." "$APP_DIR/"
 elif [[ -d $APP_DIR/.git ]]; then
   say "更新 Updating $APP_DIR"
-  git -C "$APP_DIR" pull -q --ff-only
+  git -C "$APP_DIR" pull -q --ff-only 2>/dev/null ||
+    git -C "$APP_DIR" pull -q --ff-only "$REPO_GITLAB" main
 else
   say "下载 Downloading $REPO"
   rm -rf "$APP_DIR"
@@ -54,13 +55,14 @@ say "添加快捷键 Adding shortcuts"
 mkdir -p "$TOGGLES"
 sed "s#@EYECARE@#$APP_DIR/bin/eyecare#g" "$APP_DIR/hypr/eyecare-keys.lua" >"$TOGGLES/eyecare-keys.lua"
 # SUPER + mouse wheel scales the screen, unless it was turned off before (eyecare wheel off).
-if [[ $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare/wheel" 2>/dev/null) != off ]]; then
+if [[ $(cat "${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare/wheel" 2>/dev/null || true) != off ]]; then
   "$APP_DIR/bin/eyecare" wheel on >/dev/null
 fi
 if command -v omarchy-restart-hyprctl >/dev/null; then omarchy-restart-hyprctl; else hyprctl reload >/dev/null 2>&1 || true; fi
 
-command -v omarchy-notification-send >/dev/null &&
+if command -v omarchy-notification-send >/dev/null; then
   omarchy-notification-send -g 󰈈 "大字护眼工具已安装" "按 SUPER + ALT + E 打开菜单" >/dev/null 2>&1 || true
+fi
 
 cat <<'EOF'
 
