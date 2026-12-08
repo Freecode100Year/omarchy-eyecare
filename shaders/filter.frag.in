@@ -25,6 +25,19 @@ const mat3 LMS2RGB = mat3(
     -0.130504409,     0.0540193266,  -0.00412161469,
      0.116721066,    -0.113614708,    0.693511405);
 
+vec3 srgbToLinear(vec3 c) {
+    vec3 low = c / 12.92;
+    vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
+    return mix(low, high, step(vec3(0.04045), c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    vec3 low = c * 12.92;
+    vec3 high = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+    return mix(low, high, step(vec3(0.0031308), c));
+}
+
 vec3 simulate(vec3 lms) {
 #if MODE == 2
     return vec3(2.02344 * lms.y - 2.52581 * lms.z, lms.y, lms.z);
@@ -37,7 +50,9 @@ vec3 simulate(vec3 lms) {
 
 void main() {
     vec4 pix = texture(tex, v_texcoord);
-    vec3 c = pix.rgb;
+    // Screen textures and framebuffer values are sRGB encoded. Do all
+    // luminance and colour-matrix work in linear light.
+    vec3 c = srgbToLinear(pix.rgb);
     vec3 outc;
 #if MODE == 1
     float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -74,5 +89,5 @@ void main() {
 #endif
     outc = clamp(c + shift, 0.0, 1.0);
 #endif
-    fragColor = vec4(mix(c, outc, STRENGTH), pix.a);
+    fragColor = vec4(linearToSrgb(mix(c, outc, STRENGTH)), pix.a);
 }
