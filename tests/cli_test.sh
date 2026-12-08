@@ -97,13 +97,16 @@ $E night off >/dev/null; check "night off restores user file" "cmp -s $HOME/.con
 check "night off removes autostart" "[[ ! -f $TOG/eyecare-night.lua ]]"
 
 echo "filter"
-for m in gray protan deutan tritan; do
+for m in gray green puregreen protan deutan tritan; do
   $E filter $m >/dev/null
   check "filter $m shader file" "grep -q 'screen_shader = \"$ST/screen.frag\"' $TOG/eyecare-filter.lua && ! grep -q '@' $ST/screen.frag"
   if command -v glslangValidator >/dev/null; then
     check "filter $m compiles" "glslangValidator -S frag $ST/screen.frag >/dev/null 2>&1"
   fi
 done
+$E filter green >/dev/null; check "green defaults to full strength" "grep -q 'define MODE 5' $ST/screen.frag && grep -q 'define STRENGTH 1.0' $ST/screen.frag"
+$E filter puregreen >/dev/null; check "puregreen defaults to full strength" "grep -q 'define MODE 6' $ST/screen.frag && grep -q 'define STRENGTH 1.0' $ST/screen.frag"
+$E filter green 0.5 >/dev/null; check "green strength 0.5" "grep -q 'define MODE 5' $ST/screen.frag && grep -q 'define STRENGTH 0.5' $ST/screen.frag"
 $E filter deutan 0.5 >/dev/null; check "strength 0.5" "grep -q 'define STRENGTH 0.5' $ST/screen.frag"
 $E filter deutan 1 >/dev/null; check "strength 1 -> 1.0" "grep -q 'define STRENGTH 1.0' $ST/screen.frag"
 $E filter deutan 2 >/dev/null 2>&1; check "strength 2 refused" "grep -q 'define STRENGTH 1.0' $ST/screen.frag"
@@ -118,6 +121,7 @@ $E zoom cycle >/dev/null; $E zoom cycle >/dev/null; $E zoom cycle >/dev/null; ch
 
 echo "menu"
 MENU_PICK="字体大小" $E menu >/dev/null 2>&1; check "menu opens text submenu" "called 'omarchy-menu-select 字体大小'"
+MENU_PICK="黑白、护眼绿与色盲辅助" $E menu >/dev/null 2>&1; check "menu opens filter submenu" "called 'omarchy-menu-select 黑白、护眼绿与色盲辅助'"
 
 echo "reset"
 $E cursor 96 >/dev/null; $E filter gray >/dev/null; $E night 2700 >/dev/null; $E theme oled >/dev/null

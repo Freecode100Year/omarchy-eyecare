@@ -6,7 +6,7 @@
 #   eyecare cursor <24|32|48|64|96|128>  鼠标指针大小 cursor size (default 24)
 #   eyecare theme <oled|paper|contrast|restore>
 #   eyecare night <off|4500|3500|2700|auto>      暖色护眼 warm screen (auto = 20:00–07:00)
-#   eyecare filter <off|gray|protan|deutan|tritan> [0.1-1.0]   黑白 / 色盲辅助
+#   eyecare filter <off|gray|green|puregreen|protan|deutan|tritan> [0.1-1.0]   黑白 / 护眼绿 / 色盲辅助
 #   eyecare clarity <on|off>             清晰模式 no blur / transparency, thick border
 #   eyecare wheel <on|off>               SUPER + 滚轮缩放屏幕 · SUPER + wheel scales the screen
 #   eyecare zoom <cycle|1|1.5|2|3>       放大镜 (SUPER + ALT + Z)
@@ -14,7 +14,7 @@
 #   eyecare status | uninstall | version
 set -uo pipefail
 
-VERSION=1.1.1
+VERSION=1.2.0
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 APP_DIR="$(dirname "$(dirname "$SELF")")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare"
@@ -202,10 +202,12 @@ cmd_filter() {
       return
       ;;
     gray) n=1; strength="${strength:-1.0}" ;;
+    green) n=5; strength="${strength:-1.0}" ;;
+    puregreen) n=6; strength="${strength:-1.0}" ;;
     protan) n=2; strength="${strength:-0.8}" ;;
     deutan) n=3; strength="${strength:-0.8}" ;;
     tritan) n=4; strength="${strength:-0.8}" ;;
-    *) die "滤镜只能是 off、gray、protan、deutan 或 tritan" ;;
+    *) die "滤镜只能是 off、gray、green、puregreen、protan、deutan 或 tritan" ;;
   esac
   [[ $strength =~ ^(0(\.[0-9]+)?|1(\.0+)?)$ ]] || die "强度要在 0.0 到 1.0 之间"
   [[ $strength == *.* ]] || strength="$strength.0"
@@ -218,7 +220,7 @@ EOF
   set_state filter "$mode $strength"
   reload_hypr
   local name
-  case $mode in gray) name="黑白" ;; protan) name="红色盲辅助" ;; deutan) name="绿色盲辅助" ;; tritan) name="蓝色盲辅助" ;; esac
+  case $mode in gray) name="黑白" ;; green) name="护眼绿（淡绿单色）" ;; puregreen) name="纯绿（去红蓝紫）" ;; protan) name="红色盲辅助" ;; deutan) name="绿色盲辅助" ;; tritan) name="蓝色盲辅助" ;; esac
   notify "滤镜：$name" "强度 $strength · 按 SUPER+ALT+BACKSPACE 可一键复原"
 }
 
@@ -401,11 +403,13 @@ menu_filter() {
   local cur c
   cur="$(get_state filter off)"
   cur="${cur%% *}"
-  c="$(pick "黑白与色盲辅助" "$(mark "$cur" off "关闭")" "$(mark "$cur" gray "黑白（全灰阶）")" "$(mark "$cur" protan "红色盲辅助")" \
-    "$(mark "$cur" deutan "绿色盲辅助")" "$(mark "$cur" tritan "蓝色盲辅助")")"
+  c="$(pick "黑白、护眼绿与色盲辅助" "$(mark "$cur" off "关闭")" "$(mark "$cur" gray "黑白（全灰阶）")" "$(mark "$cur" green "护眼绿（淡绿单色）")" \
+    "$(mark "$cur" puregreen "纯绿（彻底去红蓝紫）")" "$(mark "$cur" protan "红色盲辅助")" "$(mark "$cur" deutan "绿色盲辅助")" "$(mark "$cur" tritan "蓝色盲辅助")")"
   case $c in
     *关闭*) cmd_filter off ;;
     *黑白*) cmd_filter gray ;;
+    *护眼绿*) cmd_filter green ;;
+    *纯绿*) cmd_filter puregreen ;;
     *红色盲*) cmd_filter protan ;;
     *绿色盲*) cmd_filter deutan ;;
     *蓝色盲*) cmd_filter tritan ;;
@@ -428,7 +432,7 @@ cmd_menu() {
   local clar wheel c
   clar="$(get_state clarity off)"
   wheel="$(get_state wheel on)"
-  c="$(pick "大字护眼" "字体大小" "鼠标指针大小" "护眼主题" "暖色护眼" "黑白与色盲辅助" \
+  c="$(pick "大字护眼" "字体大小" "鼠标指针大小" "护眼主题" "暖色护眼" "黑白、护眼绿与色盲辅助" \
     "$([[ $clar == on ]] && echo "✓ 清晰模式（点一下关闭）" || echo "   清晰模式（点一下开启）")" "放大镜" \
     "$([[ $wheel == on ]] && echo "✓ SUPER+滚轮缩放屏幕（点一下关闭）" || echo "   SUPER+滚轮缩放屏幕（点一下开启）")" "一键复原")"
   case $c in
@@ -436,7 +440,7 @@ cmd_menu() {
     鼠标指针大小) menu_cursor ;;
     护眼主题) menu_theme ;;
     暖色护眼) menu_night ;;
-    黑白与色盲辅助) menu_filter ;;
+    黑白、护眼绿与色盲辅助) menu_filter ;;
     *清晰模式*) if [[ $clar == on ]]; then cmd_clarity off; else cmd_clarity on; fi ;;
     放大镜) menu_zoom ;;
     *滚轮*) if [[ $wheel == on ]]; then cmd_wheel off; else cmd_wheel on; fi ;;
