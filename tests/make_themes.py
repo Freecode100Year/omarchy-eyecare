@@ -7,6 +7,10 @@ every text colour against its background with the WCAG 2.2 contrast formula.
 
 Body text must reach 7:1 (WCAG AAA) in all three themes; coloured text (red, green,
 … used for errors, git diffs, syntax) must reach 4.5:1 (AA).
+
+Each background is a full-resolution solid colour, because a calm, flat surface is
+the point of an eye-care theme, and Omarchy 4.6 warns about backgrounds smaller
+than 1920x1080.
 """
 import struct
 import sys
@@ -14,6 +18,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BACKGROUND_SIZE = (1920, 1080)
 
 THEMES = {
     # Pure black for OLED screens: black pixels are switched off.
@@ -96,9 +101,24 @@ def contrast(a, b):
     return (la + 0.05) / (lb + 0.05)
 
 
+def png_size(path):
+    """Width and height from a PNG's IHDR, without decoding the image."""
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        return None
+    return struct.unpack(">II", data[16:24])
+
+
 def check():
     bad = []
     for name, t in THEMES.items():
+        background = ROOT / "themes" / name / "backgrounds" / "1-solid.png"
+        size = png_size(background) if background.is_file() else None
+        if size is None:
+            bad.append(f"{name}: backgrounds/1-solid.png is missing or not a PNG")
+        elif size[0] < BACKGROUND_SIZE[0] or size[1] < BACKGROUND_SIZE[1]:
+            bad.append(f"{name}: backgrounds/1-solid.png is {size[0]}x{size[1]}, "
+                       f"under {BACKGROUND_SIZE[0]}x{BACKGROUND_SIZE[1]}")
         for bg_key in ("background", "dark_background"):
             for k in BODY:
                 c = contrast(t[k], t[bg_key])
@@ -117,7 +137,15 @@ def check():
 def png(path, w, h, pixel):
     """Minimal PNG writer: pixel(x, y) -> (r, g, b)."""
     raw = b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
+    write_png(path, w, h, raw)
 
+
+def png_solid(path, w, h, color):
+    """A one-colour PNG, without calling a pixel function for every point."""
+    write_png(path, w, h, (b"\x00" + bytes(color) * w) * h)
+
+
+def write_png(path, w, h, raw):
     def chunk(kind, data):
         c = struct.pack(">I", len(data)) + kind + data
         return c + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
@@ -136,7 +164,10 @@ def write():
             lines.append("" if k == "" else f'{k} = "{t[k]}"')
         (d / "colors.toml").write_text("\n".join(lines) + "\n")
         bg = rgb(t["background"])
-        png(d / "backgrounds" / "1-solid.png", 64, 64, lambda x, y: bg)
+        # A solid background is deliberate: eye-care themes should not carry a
+        # photo or texture. It is still full resolution so the compositor never
+        # has to scale it up (Omarchy 4.6's theme checker warns under 1920x1080).
+        png_solid(d / "backgrounds" / "1-solid.png", *BACKGROUND_SIZE, bg)
         # Preview: background with a bar of the main colours and a "text" block.
         bars = [rgb(t[k]) for k in ("foreground", "accent", "red", "green", "yellow", "blue", "magenta", "cyan")]
         fg = rgb(t["foreground"])

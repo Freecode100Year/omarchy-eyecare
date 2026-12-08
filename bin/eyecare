@@ -14,7 +14,7 @@
 #   eyecare status | uninstall | version
 set -uo pipefail
 
-VERSION=1.1.0
+VERSION=1.1.1
 SELF="$(readlink -f "${BASH_SOURCE[0]}")"
 APP_DIR="$(dirname "$(dirname "$SELF")")"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy-eyecare"
@@ -127,11 +127,15 @@ restore_sunset_conf() {
   fi
 }
 
+sunset_running() {
+  if have omarchy-runs-hyprsunset; then omarchy-runs-hyprsunset; else pgrep -x hyprsunset >/dev/null; fi
+}
+
 restart_sunset() {
-  if pgrep -x hyprsunset >/dev/null; then
+  if sunset_running; then
     if have omarchy-restart-hyprsunset; then omarchy-restart-hyprsunset >/dev/null 2>&1; else pkill -x hyprsunset; sleep 0.5; fi
   fi
-  pgrep -x hyprsunset >/dev/null || { setsid uwsm-app -- hyprsunset >/dev/null 2>&1 & }
+  sunset_running || { setsid uwsm-app -- hyprsunset >/dev/null 2>&1 & }
   # A fresh hyprsunset applies its profile a moment after it starts.
   for _ in 1 2 3 4 5 6; do hyprctl hyprsunset temperature >/dev/null 2>&1 && break; sleep 0.5; done
 }

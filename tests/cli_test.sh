@@ -9,6 +9,10 @@ T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
 export HOME="$T/home" XDG_STATE_HOME="$T/home/.local/state"
 mkdir -p "$HOME" "$T/bin"
+# install.sh requires Omarchy 4.6's Lua toggle config; give it a stub tree.
+export OMARCHY_PATH="$T/omarchy"
+mkdir -p "$OMARCHY_PATH/default/hypr"
+: >"$OMARCHY_PATH/default/hypr/toggles.lua"
 LOG="$T/calls.log"
 fails=0
 
@@ -49,6 +53,7 @@ check "eyecare linked" "[[ -x $E ]]"
 check "3 themes copied" "[[ -f $HOME/.config/omarchy/themes/eyecare-oled/colors.toml && -f $HOME/.config/omarchy/themes/eyecare-paper/colors.toml && -f $HOME/.config/omarchy/themes/eyecare-contrast/colors.toml ]]"
 check "keys installed with full path" "grep -q '$HOME/.local/share/omarchy-eyecare/bin/eyecare menu' $TOG/eyecare-keys.lua"
 check "no placeholder left" "! grep -q @EYECARE@ $TOG/eyecare-keys.lua"
+check "install refuses pre-4.6 Omarchy" "! OMARCHY_PATH=$T/no-omarchy bash $ROOT/install.sh >/dev/null 2>&1"
 
 LUAC=""
 if command -v luac5.4 >/dev/null; then LUAC=luac5.4; elif command -v luac >/dev/null; then LUAC=luac; fi

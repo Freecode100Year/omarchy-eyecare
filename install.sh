@@ -22,6 +22,12 @@ fail() { printf '\e[31m错误 Error:\e[0m %s\n' "$*" >&2; exit 1; }
 
 command -v omarchy-theme-set >/dev/null || fail "这台电脑不是 Omarchy（没有找到 omarchy-theme-set）· this is not Omarchy"
 command -v git >/dev/null || fail "需要 git · git is required"
+# Omarchy 4.6 loads ~/.local/state/omarchy/toggles/hypr/*.lua; older versions
+# would silently ignore the shortcuts and cursor/filter/night settings this
+# tool writes there.
+omarchy_path="${OMARCHY_PATH:-/usr/share/omarchy}"
+[[ -f $omarchy_path/default/hypr/toggles.lua ]] ||
+  fail "需要 Omarchy 4.6 或更新版本 · Omarchy 4.6+ is required (no Lua toggle config found)"
 
 # Use the checkout this script sits in, or fetch / update the copy in ~/.local/share.
 src="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)" || src=""
@@ -48,7 +54,7 @@ mkdir -p "$THEMES_DIR"
 for t in "$APP_DIR"/themes/eyecare-*; do
   name="$(basename "$t")"
   rm -rf "${THEMES_DIR:?}/$name"
-  cp -r "$t" "$THEMES_DIR/$name"
+  cp -R "$t" "$THEMES_DIR/$name"
 done
 
 say "添加快捷键 Adding shortcuts"

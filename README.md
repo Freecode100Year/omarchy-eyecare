@@ -1,6 +1,6 @@
 # 大字护眼 · omarchy-eyecare
 
-给 [Omarchy](https://omarchy.org) 用的大字护眼工具：字体放大、鼠标指针放大、三套护眼主题、暖色护眼、黑白和色盲辅助、清晰模式、放大镜，设置乱了一键复原。全部用菜单点选，不用记命令。
+给 [Omarchy](https://omarchy.org) 4.6 及以上版本用的大字护眼工具：字体放大、鼠标指针放大、三套护眼主题、暖色护眼、黑白和色盲辅助、清晰模式、放大镜，设置乱了一键复原。全部用菜单点选，不用记命令。
 
 ![羊皮纸阅读主题配色](themes/eyecare-paper/preview.png)
 
@@ -91,8 +91,11 @@ eyecare uninstall            # 卸载，所有设置恢复原样
 ## 开发
 
 ```bash
-python3 tests/make_themes.py   # 生成三套主题并检查对比度
+python3 tests/make_themes.py   # 生成三套主题并检查对比度、背景分辨率
 bash tests/cli_test.sh         # 在模拟的 Omarchy 环境里测试所有命令（需要 glslangValidator 才检查着色器）
+omarchy agent look theme themes/eyecare-paper   # Omarchy 4.6 的主题检查器：配色、可读性和背景
 ```
+
+主题检查器会提示背景是纯色（std dev 0.000）：这是故意的，护眼主题不放照片和纹理。
 
 MIT 许可证。
